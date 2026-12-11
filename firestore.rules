@@ -1,0 +1,217 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global Default-Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidBoundedStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isValidBoundedMapList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is map);
+    }
+
+    function isValidBoundedMap(m, maxKeys) {
+      return m is map && m.size() <= maxKeys;
+    }
+
+    // Validation Blueprint: UserProfile
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && isValidOptionalString(data, 'displayName', 120)
+        && isValidOptionalString(data, 'email', 200)
+        && isValidOptionalString(data, 'photoURL', 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: PlannerSyncState
+    function isValidPlannerState(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'config',
+          'weeklyMenu',
+          'monthlyMenu',
+          'customRecipes',
+          'customIngredients',
+          'usedRecipeHistory',
+          'pantry',
+          'checkedItems',
+          'superOverrides',
+          'customPrices',
+          'manualItems',
+          'savedWeeks',
+          'savedMonths',
+          'favoriteRecipes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'config',
+          'weeklyMenu',
+          'monthlyMenu',
+          'customRecipes',
+          'customIngredients',
+          'usedRecipeHistory',
+          'pantry',
+          'checkedItems',
+          'superOverrides',
+          'customPrices',
+          'manualItems',
+          'savedWeeks',
+          'savedMonths',
+          'favoriteRecipes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidBoundedMap(data.config, 30)
+        && isValidBoundedMap(data.weeklyMenu, 10)
+        && isValidBoundedMapList(data.monthlyMenu, 4)
+        && isValidBoundedMap(data.customRecipes, 150)
+        && isValidBoundedMap(data.customIngredients, 300)
+        && isValidBoundedStringList(data.usedRecipeHistory, 80)
+        && isValidBoundedMap(data.pantry, 300)
+        && isValidBoundedMap(data.checkedItems, 400)
+        && isValidBoundedMap(data.superOverrides, 200)
+        && isValidBoundedMap(data.customPrices, 400)
+        && isValidBoundedMapList(data.manualItems, 100)
+        && isValidBoundedMapList(data.savedWeeks, 50)
+        && isValidBoundedMapList(data.savedMonths, 24)
+        && isValidBoundedStringList(data.favoriteRecipes, 200)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Master Gate: verify parent user profile exists and belongs to caller
+    function parentUserIsValid(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId))
+        && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+    }
+
+    // Collection 1: Private User Profiles (PII isolated to owner-only)
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt'])
+        );
+
+      allow delete: if isVerified() && isOwner(userId) && isValidId(userId);
+
+      // Collection 2: Synced Planner Document (Master-Gated by /users/{userId})
+      match /sync/{docId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'planner'
+          && parentUserIsValid(userId);
+
+        allow list: if false;
+
+        allow create: if isVerified()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'planner'
+          && isValidPlannerState(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserIsValid(userId);
+
+        allow update: if isVerified()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'planner'
+          && isValidPlannerState(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'config',
+              'weeklyMenu',
+              'monthlyMenu',
+              'customRecipes',
+              'customIngredients',
+              'usedRecipeHistory',
+              'pantry',
+              'checkedItems',
+              'superOverrides',
+              'customPrices',
+              'manualItems',
+              'savedWeeks',
+              'savedMonths',
+              'favoriteRecipes',
+              'updatedAt'
+            ])
+          )
+          && parentUserIsValid(userId);
+
+        allow delete: if isVerified()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'planner'
+          && parentUserIsValid(userId);
+      }
+    }
+  }
+}

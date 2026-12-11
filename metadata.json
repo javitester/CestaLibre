@@ -1,0 +1,6 @@
+{
+  "name": "CestaLibre Pro AI",
+  "description": "Planificador semanal de menús y recetas con IA sincronizado con precios reales en vivo de supermercados de España.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

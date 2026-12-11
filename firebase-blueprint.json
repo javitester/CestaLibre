@@ -1,0 +1,154 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile document acting as the owner root for synced planner data.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "User display name from Google account."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200,
+          "description": "Private user email address (PII, owner-only)."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional profile avatar URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest profile update."
+        }
+      },
+      "required": ["uid", "createdAt", "updatedAt"]
+    },
+    "PlannerSyncState": {
+      "title": "PlannerSyncState",
+      "description": "Cross-device synchronized meal plans, favorites, pantry, shopping ticket checks, and custom recipes for a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "config": {
+          "type": "object",
+          "description": "User meal planner configuration map (budget, supermarkets, appliances, kcal limits, maxCookTime)."
+        },
+        "weeklyMenu": {
+          "type": "object",
+          "description": "Active weekly menu map indexed by day and meal slot."
+        },
+        "monthlyMenu": {
+          "type": "array",
+          "description": "Active 4-week monthly menu list (max 4 elements)."
+        },
+        "customRecipes": {
+          "type": "object",
+          "description": "AI-generated or custom recipes saved by the user."
+        },
+        "customIngredients": {
+          "type": "object",
+          "description": "Custom ingredients referenced by custom recipes."
+        },
+        "usedRecipeHistory": {
+          "type": "array",
+          "description": "Bounded recent recipe names history (max 80 strings)."
+        },
+        "pantry": {
+          "type": "object",
+          "description": "Map of ingredient IDs currently in the user's pantry."
+        },
+        "checkedItems": {
+          "type": "object",
+          "description": "Map of checked shopping ticket items (weekly and monthly)."
+        },
+        "superOverrides": {
+          "type": "object",
+          "description": "Manual supermarket overrides per ingredient."
+        },
+        "customPrices": {
+          "type": "object",
+          "description": "Manual pack price overrides."
+        },
+        "manualItems": {
+          "type": "array",
+          "description": "Bounded list of user-added extra shopping items (max 100)."
+        },
+        "savedWeeks": {
+          "type": "array",
+          "description": "Bounded list of saved favorite weekly menus (max 50)."
+        },
+        "savedMonths": {
+          "type": "array",
+          "description": "Bounded list of saved favorite monthly menus (max 24)."
+        },
+        "favoriteRecipes": {
+          "type": "array",
+          "description": "Bounded list of favorite recipe IDs (max 200)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when planner document was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest sync update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "config",
+        "weeklyMenu",
+        "monthlyMenu",
+        "customRecipes",
+        "customIngredients",
+        "usedRecipeHistory",
+        "pantry",
+        "checkedItems",
+        "superOverrides",
+        "customPrices",
+        "manualItems",
+        "savedWeeks",
+        "savedMonths",
+        "favoriteRecipes",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account root document (owner-only read/write, PII isolated)."
+    },
+    "/users/{userId}/sync/{docId}": {
+      "schema": { "$ref": "#/entities/PlannerSyncState" },
+      "description": "Cross-device synced planner state (docId='planner') gated by parent /users/{userId}."
+    }
+  }
+}
